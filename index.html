@@ -886,13 +886,22 @@ function jump(dir) {
 /* =====================================================================
  *  操作、預載、啟動
  * ===================================================================== */
+// 放在輪播系統（iframe）裡時，左右鍵交給外層輪播切換頁面
+let EMBEDDED = false; try { EMBEDDED = window.top !== window; } catch (e) { EMBEDDED = true; }
 addEventListener('keydown', e => {
-  if (e.key === 'ArrowRight') jump(1);
+  if (EMBEDDED && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+    try { parent.postMessage({ type: 'slideshow-nav', dir: e.key === 'ArrowRight' ? 1 : -1 }, '*'); } catch (err) {}
+  }
+  else if (e.key === 'ArrowRight') jump(1);
   else if (e.key === 'ArrowLeft') jump(-1);
   else if (e.key === ' ' || e.code === 'Space') { paused = !paused; $('#paused').style.display = paused ? 'inline' : 'none'; e.preventDefault(); }
   else if (e.key === 'f' || e.key === 'F') goFull();
 });
-function goFull() { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); }
+function goFull() {
+  let doc = document;
+  try { if (EMBEDDED && window.top.document) doc = window.top.document; } catch (e) { doc = document; }   // 嵌入時讓整個輪播進入全螢幕
+  if (!doc.fullscreenElement && doc.documentElement.requestFullscreen) doc.documentElement.requestFullscreen().catch(() => {});
+}
 addEventListener('click', goFull);
 
 function buildAmbient() {
