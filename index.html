@@ -925,7 +925,7 @@ function preload() {
   fitStage();
   buildAmbient();
   bgs[0].src = ITEMS[0].bg; bgs[0].classList.add('on');
-  await Promise.race([preload(), new Promise(r => setTimeout(r, 8000))]);
+  await Promise.race([preload(), new Promise(r => setTimeout(r, 30000))]);
   if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 3000))]);
   if (DEMO) startDemo(); else { loadCache(); refresh(); }
   const saved = parseInt(sessionStorage.getItem('lb-item') ?? QS.get('item') ?? '0', 10);
