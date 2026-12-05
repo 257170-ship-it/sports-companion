@@ -1,871 +1,942 @@
 <!DOCTYPE html>
-<html lang="zh-Hant-TW">
+<html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>運動夥伴養成</title>
-<link rel="stylesheet" href="motion/companion-motion.css">
+<script>
+/* =====================================================================
+ *  可調參數 CONFIG（只要改這裡）
+ * ===================================================================== */
+const CONFIG = {
+  SHEET_ID: '1tkhV6y-pi0ubn9sxqedY5IyoRu8uS2OdsyjU_ElKcTQ',
+  GID: '41490090',                 // 工作表「健康統計」
+
+  ITEM_SECONDS: 25,                // 每個項目停留秒數（名單只有一頁時）
+  PAGE_SECONDS: 12,                // 超過 21 人分頁時，每一頁停留秒數
+  REFRESH_SECONDS: 60,             // 資料更新間隔（秒）
+  RELOAD_HOURS: 6,                 // 每幾小時自動重新整理頁面
+
+  ITEMS: [                         // 輪播順序：跳繩 → 飛盤
+    { key: 'jump', bg: 'backgrounds/jump-rope-leaderboard.png',
+      countField: '跳繩累計', levelField: '跳繩級距', thresholds: [3000, 6000, 9000] },
+    { key: 'disc', bg: 'backgrounds/flying-disc-leaderboard.png',
+      countField: '飛盤累計', levelField: '飛盤級距', thresholds: [600, 800, 1000] },
+  ],
+
+  SHOW_GRADE: true,                // 是否顯示年級
+  MASK_NAME: false,                // 姓名遮罩（陳小云 → 陳○云）
+  EFFECTS: 'full',                 // 'full'：完整特效；'lite'：關閉粒子與聚光燈（較弱的電視盒用）
+  LEVEL_TEXT: 'sheet',             // 級距標籤文字：'sheet' 用試算表「級距」欄；'auto' 依門檻自動產生
+};
+/* 網址參數可臨時覆寫：?demo=1 &n=25 &fx=lite &mask=1 &grade=0 &item=1 &guide=1 */
+</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>跳繩／飛盤排行榜</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
-  :root {
-    --mint: #bfe9cf;
-    --mint-deep: #1f5a3d;
-    --cream: #fff8e8;
-    --cream-2: #f6ead0;
-    --white: #ffffff;
-    --coral: #dc4f33;
-    --coral-dark: #b33c25;
-    --ink: #24190f;
-    --muted: #6d5f4c;
-    --font: "Noto Sans TC", "Noto Sans CJK TC", "Microsoft JhengHei", "PingFang TC", "Heiti TC", sans-serif;
-  }
-  * { box-sizing: border-box; }
-  html, body {
-    margin: 0; width: 100%; height: 100%;
-    overflow: hidden;
-    background: #9fd9b4;
-    font-family: var(--font);
-    color: var(--ink);
-  }
+*{box-sizing:border-box;cursor:none!important}
+html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}
+#stage{
+  position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden;transform-origin:0 0;
+  font-family:'Noto Sans TC','Noto Sans CJK TC','Microsoft JhengHei','PingFang TC',sans-serif;
+  font-variant-numeric:tabular-nums;color:#fff;background:#0b1428;
+  -webkit-font-smoothing:antialiased;
+}
+.abs{position:absolute}
+.bgimg{position:absolute;left:0;top:0;width:1920px;height:1080px;opacity:0}
+.bgimg.on{opacity:1}
 
-  /* ===== 1920 × 1080 舞台，依視窗等比例縮放 ===== */
-  #stage {
-    position: absolute; left: 0; top: 0;
-    width: 1920px; height: 1080px;
-    transform-origin: 0 0;
-    background: url("scene/meadow.webp") center / cover no-repeat;
-    overflow: hidden;
-  }
+/* ---------- 環境：擺動光束、地面反光 ---------- */
+.beam{position:absolute;top:150px;width:560px;height:820px;transform-origin:50% 0;
+  background:linear-gradient(to bottom,rgba(225,235,255,.16),rgba(225,235,255,.05) 55%,rgba(225,235,255,0));
+  clip-path:polygon(46% 0,54% 0,100% 100%,0 100%);opacity:.75}
+.beam.l{left:-150px;animation:swingL 9s ease-in-out infinite alternate}
+.beam.r{left:720px;animation:swingR 11s ease-in-out infinite alternate}
+@keyframes swingL{from{transform:rotate(-7deg)}to{transform:rotate(6deg)}}
+@keyframes swingR{from{transform:rotate(7deg)}to{transform:rotate(-5deg)}}
+.floor{position:absolute;left:0;top:846px;width:1100px;height:234px;pointer-events:none;
+  background:
+    radial-gradient(ellipse 22% 60% at 22% 0%,rgba(255,255,255,.16),transparent 70%),
+    radial-gradient(ellipse 22% 60% at 52% 0%,rgba(255,215,120,.22),transparent 70%),
+    radial-gradient(ellipse 22% 60% at 84% 0%,rgba(255,220,200,.14),transparent 70%);
+  animation:floorFlicker 5.3s ease-in-out infinite}
+.floor.b{background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.07) 48%,transparent 60%);animation:floorFlicker 7.9s ease-in-out -3s infinite}
+@keyframes floorFlicker{0%,100%{opacity:.35}30%{opacity:.8}55%{opacity:.5}75%{opacity:.95}}
 
-  /* ===== 頁首 ===== */
-  .hdr {
-    position: absolute; left: 56px; right: 56px; top: 30px; height: 130px;
-    display: grid; grid-template-columns: 1fr auto 1fr; align-items: center;
-  }
-  .grade-pill {
-    justify-self: start;
-    display: flex; align-items: center; gap: 18px;
-    background: var(--cream);
-    border: 5px solid var(--white);
-    border-radius: 999px;
-    padding: 8px 40px 10px 16px;
-    box-shadow: 0 8px 0 rgba(31, 90, 61, .18);
-    max-width: 640px;
-  }
-  .grade-pill .dot {
-    flex: none; width: 64px; height: 64px; border-radius: 50%;
-    background: var(--coral) url("icons/reward-star.png") center / 70% no-repeat;
-    border: 4px solid var(--white);
-  }
-  .grade-pill .lbl { font-size: 24px; font-weight: 700; color: var(--muted); line-height: 1.1; }
-  .grade-pill .val {
-    font-size: 56px; font-weight: 900; line-height: 1.05; letter-spacing: 2px;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 480px;
-  }
-  .title-img { height: 120px; width: auto; display: block; filter: drop-shadow(0 6px 0 rgba(31, 90, 61, .15)); }
-  .hdr-right {
-    justify-self: end; display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
-  }
-  .chips { display: flex; gap: 12px; align-items: center; }
-  .chip {
-    background: var(--cream); border: 4px solid var(--white); border-radius: 999px;
-    padding: 4px 22px 6px; font-size: 28px; font-weight: 800; white-space: nowrap;
-    box-shadow: 0 6px 0 rgba(31, 90, 61, .15);
-  }
-  .chip.pause { background: var(--coral); color: var(--white); }
-  .chip.demo { background: #ffe39a; }
-  .chip[hidden] { display: none; }
-  .sync { font-size: 22px; font-weight: 600; color: rgba(31, 66, 46, .72); white-space: nowrap; }
-  .sync.stale { color: #8a4a1c; }
+/* ---------- 頒獎台 ---------- */
+.spot{position:absolute;top:140px;width:360px;opacity:0;transform-origin:50% 0;
+  background:linear-gradient(to bottom,rgba(255,246,220,.55),rgba(255,240,205,.18) 75%,rgba(255,240,205,0));
+  clip-path:polygon(44% 0,56% 0,100% 100%,0 100%)}
+.pool{position:absolute;width:360px;height:70px;opacity:0;
+  background:radial-gradient(ellipse at center,rgba(255,240,200,.55),rgba(255,240,200,0) 70%)}
+.glow{position:absolute;left:340px;top:520px;width:460px;height:260px;opacity:0;pointer-events:none;
+  background:radial-gradient(ellipse 50% 50% at 50% 70%,rgba(255,206,84,.55),rgba(255,190,40,.18) 50%,rgba(255,190,40,0) 72%)}
+.glow.on{animation:breathe 3.2s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.35}50%{opacity:.9}}
+.ring{position:absolute;width:300px;height:56px;margin:-28px 0 0 -150px;border-radius:50%;
+  border:4px solid rgba(255,214,102,.95);opacity:0}
+.char{position:absolute;width:405px;height:413px;transform-origin:50% 98%}
+.char .bob{width:100%;height:100%;animation:bob 2.6s ease-in-out infinite;transform-origin:50% 98%}
+.char .hop{width:100%;height:100%;transform-origin:50% 98%}
+.char img{width:100%;height:100%;display:block}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+.stars{position:absolute;width:300px;height:180px}
+.star{position:absolute;width:22px;height:22px;opacity:0;
+  background:radial-gradient(circle,#fff 0 18%,#ffe9a8 30%,rgba(255,210,90,0) 62%);
+  clip-path:polygon(50% 0,61% 39%,100% 50%,61% 61%,50% 100%,39% 61%,0 50%,39% 39%);
+  animation:twinkle 2.2s ease-in-out infinite}
+@keyframes twinkle{0%,100%{opacity:0;transform:scale(.3) rotate(0)}45%{opacity:1;transform:scale(1) rotate(45deg)}70%{opacity:.2;transform:scale(.5) rotate(70deg)}}
+.plabel{position:absolute;width:330px;margin-left:-165px;text-align:center;opacity:0}
+.pname{font-size:34px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;
+  text-shadow:0 2px 6px rgba(0,0,0,.9),0 0 18px rgba(0,0,0,.6)}
+.pname .gr{font-size:24px;font-weight:500;color:#d5def0;margin-right:10px}
+.pcnt{position:relative;display:inline-block;margin-top:2px;font-size:62px;font-weight:900;line-height:1.05;color:#fff;
+  text-shadow:0 0 10px rgba(255,205,70,.95),0 0 26px rgba(255,170,20,.6),0 3px 6px rgba(0,0,0,.7)}
+.pcnt small{font-size:26px;font-weight:700;margin-left:6px}
+.pcnt .v{display:inline-block}
 
-  /* ===== 內容區 ===== */
-  #main {
-    position: absolute; left: 56px; right: 56px; top: 178px; bottom: 122px;
-  }
-  .page { width: 100%; height: 100%; }
-  .page.enter { animation: pageIn 480ms ease-out both; }
-  @keyframes pageIn { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+/* ---------- 右側名單 ---------- */
+.row{position:absolute;left:0;top:0;height:52px;transition:transform .85s cubic-bezier(.3,.9,.25,1)}
+.row-in{position:relative;display:flex;align-items:center;width:100%;height:100%}
+.badge{position:relative;flex:none;display:flex;align-items:center;justify-content:center;overflow:hidden;
+  width:64px;height:40px;margin-right:12px;color:#14203a;font-weight:900;font-size:25px;
+  background:linear-gradient(160deg,#fff3c4 0%,#f5cf62 35%,#c8901d 70%,#f0c457 100%);
+  clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%)}
+.ava{flex:none;width:56px;height:56px;border-radius:50%;border:2px solid #e7c25c;margin-right:14px;
+  background-color:#1d2d52;background-repeat:no-repeat;background-size:109px 111px}
+.nm{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;white-space:nowrap;overflow:hidden}
+.nm .gr{flex:none;font-size:20px;font-weight:500;color:#c3cee6}
+.nm .na{font-size:30px;font-weight:700;overflow:hidden;text-overflow:clip}
+.tag{flex:none;max-width:160px;margin:0 14px;padding:3px 13px;font-size:18px;font-weight:700;line-height:1.3;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;
+  clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.t0{background:rgba(255,255,255,.14);color:#b8c2d6}
+.t1{background:linear-gradient(135deg,#7b4526,#d7965e 45%,#8e5532);color:#fff3e6}
+.t2{background:linear-gradient(135deg,#7f8894,#f4f7fa 48%,#8f98a3);color:#17223a}
+.t3{background:linear-gradient(135deg,#a06b0c,#ffe38a 45%,#c08a12);color:#2a1a00}
+.t3::after{content:'';position:absolute;top:0;left:0;width:40%;height:100%;
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.9),transparent);
+  animation:tagSparkle 2.4s ease-in-out infinite}
+@keyframes tagSparkle{0%{transform:translateX(-120%)}45%,100%{transform:translateX(300%)}}
+.cnt{position:relative;flex:none;width:150px;text-align:right;font-size:36px;font-weight:900;line-height:1}
+.cnt .v{position:relative;display:inline-block;transform-origin:100% 50%}
+.flash{position:absolute;right:-14px;top:50%;width:190px;height:70px;margin-top:-35px;opacity:0;pointer-events:none;
+  background:radial-gradient(ellipse at 65% 50%,rgba(60,255,140,.75),rgba(40,230,120,.25) 45%,rgba(40,230,120,0) 70%)}
+.pcnt .flash{right:auto;left:50%;margin-left:-150px;width:300px;height:100px;margin-top:-50px}
+.up{position:absolute;left:-10px;top:-13px;z-index:3;padding:1px 8px;border-radius:10px;font-size:15px;font-weight:900;
+  color:#fff;background:#14b856;box-shadow:0 0 0 2px rgba(0,0,0,.35);opacity:0;white-space:nowrap}
+.up .tri{display:inline-block;width:12px;height:10px;margin-right:4px;background:#fff;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.plabel .up .tri{width:15px;height:12px}
+.plabel .up{left:auto;right:4px;top:-18px;font-size:19px;padding:2px 10px}
+/* 雙欄 */
+.dual .badge{width:46px;height:34px;margin-right:6px;font-size:20px;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%)}
+.dual .ava{margin-right:8px}
+.dual .nm{flex-direction:column;align-items:flex-start;justify-content:center;gap:0}
+.dual .nm .gr{font-size:14px;line-height:1.1}
+.dual .nm .na{font-size:23px;line-height:1.2;max-width:100%}
+.dual .tag{max-width:64px;margin:0 6px;padding:2px 8px;font-size:13px}
+.dual .cnt{width:96px;font-size:27px}
+.dual .flash{width:130px;right:-10px}
 
-  .card {
-    position: relative;
-    background: var(--cream);
-    border: 5px solid var(--white);
-    box-shadow: 0 12px 0 rgba(31, 90, 61, .16), 0 22px 36px rgba(31, 90, 61, .16);
-    min-width: 0; min-height: 0;
-    transition: box-shadow 200ms, border-color 200ms;
-  }
-  .card.is-playing { border-color: #ffd2c2; box-shadow: 0 12px 0 rgba(31, 90, 61, .16), 0 0 0 8px rgba(220, 79, 51, .35); }
+/* 金色掃光 */
+.shinebox{position:absolute;overflow:hidden;pointer-events:none}
+.shinebox i,.badge i{position:absolute;top:-10%;left:0;width:40%;height:120%;mix-blend-mode:overlay;
+  background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.95) 50%,rgba(255,255,255,0));
+  animation:gshine 6s linear infinite;transform:translateX(-130%) skewX(-20deg)}
+.badge i{width:50%;mix-blend-mode:normal;background:linear-gradient(90deg,rgba(255,255,255,0),rgba(255,255,255,.75) 50%,rgba(255,255,255,0))}
+@keyframes gshine{0%{transform:translateX(-130%) skewX(-20deg)}16%,100%{transform:translateX(280%) skewX(-20deg)}}
+.titleshine{position:absolute;left:620px;top:6px;width:740px;height:128px;overflow:hidden;pointer-events:none}
+.titleshine i{position:absolute;top:0;left:0;width:180px;height:100%;opacity:0;mix-blend-mode:overlay;
+  background:linear-gradient(90deg,rgba(255,255,255,0),#fff 50%,rgba(255,255,255,0))}
 
-  .who { min-width: 0; }
-  .grade-tag {
-    position: absolute; left: 26px; top: 22px; z-index: 3;
-    background: var(--mint-deep); color: var(--white);
-    border: 4px solid var(--white); border-radius: 999px;
-    font-size: 34px; font-weight: 900; line-height: 1.15; padding: 2px 24px 6px;
-    box-shadow: 0 5px 0 rgba(31, 90, 61, .25); white-space: nowrap;
-  }
-  .layout-quad .grade-tag { font-size: 24px; left: 16px; top: 14px; padding: 0 14px 3px; }
-  .layout-rows .grade-tag { display: none; }
-  .sports-companion { flex: none; }
-  .sports-companion__figure { pointer-events: none; }
-  .nameplate {
-    background: var(--coral); color: var(--white);
-    border: 4px solid var(--white); border-radius: 999px;
-    box-shadow: 0 6px 0 var(--coral-dark);
-    font-weight: 900; line-height: 1.15; text-align: center;
-    white-space: nowrap; overflow: hidden;
-    min-width: 0;
-  }
-  .collection { display: flex; gap: 12px; }
-  .slot {
-    flex: none; border-radius: 22%;
-    background: var(--cream-2);
-    display: grid; place-items: center;
-  }
-  .slot img { width: 86%; height: 86%; object-fit: contain; display: block; }
-  .slot.empty { background: transparent; border: 3px dashed #e2d2ad; }
+/* 達標徽章 */
+.achv{position:absolute;width:0;height:0;z-index:30;pointer-events:none}
+.achv .burst{position:absolute;left:-90px;top:-90px;width:180px;height:180px;border-radius:50%;opacity:.9;
+  background:repeating-conic-gradient(rgba(255,215,90,.85) 0 8deg,rgba(255,215,90,0) 8deg 22deg);
+  -webkit-mask:radial-gradient(circle,#000 25%,transparent 70%);mask:radial-gradient(circle,#000 25%,transparent 70%)}
+.achv .pill{position:absolute;left:0;top:0;transform:translate(-50%,-50%);white-space:nowrap;text-align:center;
+  padding:6px 22px 7px;font-weight:900;font-size:30px;color:#2b1700;line-height:1.1;
+  background:linear-gradient(160deg,#fff6cf,#ffd34d 40%,#e09a12 75%,#ffe48a);
+  clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%);
+  box-shadow:0 0 0 3px rgba(255,255,255,.6)}
+.achv .pill small{display:block;font-size:16px;font-weight:700}
 
-  .stats { min-width: 0; }
-  .stat {
-    background: var(--white); min-width: 0;
-    display: grid;
-  }
-  .stat-id { grid-area: id; display: flex; align-items: center; gap: 12px; min-width: 0; }
-  .stat-id img { flex: none; object-fit: contain; display: block; }
-  .stat-id span { font-weight: 800; color: var(--muted); white-space: nowrap; }
-  .num {
-    grid-area: num; min-width: 0;
-    font-weight: 900; line-height: 1; letter-spacing: -1px;
-    font-variant-numeric: tabular-nums; color: var(--ink);
-    white-space: nowrap; overflow: hidden;
-  }
-  .num.na { color: #a89a83; }
-  .nodes { grid-area: nodes; display: flex; gap: 10px; align-items: flex-start; }
-  .node { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-  .node img { display: block; object-fit: contain; }
-  .node .cap { font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .tag {
-    grid-area: tag; justify-self: end; align-self: center;
-    font-weight: 800; white-space: nowrap; color: var(--coral-dark);
-  }
-  .tag.off { color: #a89a83; }
+/* 轉場 */
+#wipe{position:absolute;left:0;top:-120px;height:1320px;display:flex;z-index:50;transform:translateX(-4000px) skewX(-18deg);pointer-events:none}
+#wipe b{display:block;height:100%;flex:none}
+.wg1{width:34px;background:linear-gradient(90deg,#b8861a,#ffe48a,#d9a62b)}
+.wgap{width:18px}
+.wg2{width:110px;background:linear-gradient(90deg,#9c6b0e,#ffd65a 40%,#fff2be 55%,#c8901d)}
+.wwhite{width:10px;background:#fff}
+.wmain{width:2900px;background:
+  linear-gradient(90deg,#0c1834,#132a57 20%,#0b1a3a 50%,#132a57 80%,#0c1834),#0b1630}
+#fx{position:absolute;left:0;top:0;width:1920px;height:1080px;z-index:40;pointer-events:none}
 
-  /* ---- 1～2 人：左右大卡 ---- */
-  .layout-duo { display: grid; grid-template-columns: repeat(2, 1fr); gap: 40px; }
-  .layout-duo.single { grid-template-columns: 900px; justify-content: center; }
-  .layout-duo .card {
-    border-radius: 44px; padding: 30px 34px;
-    display: grid; grid-template-columns: 340px 1fr; gap: 28px; align-items: center;
-  }
-  .layout-duo .who { display: flex; flex-direction: column; align-items: center; gap: 22px; }
-  .layout-duo .sports-companion { width: 320px; }
-  .layout-duo .nameplate { font-size: 60px; padding: 4px 36px 8px; max-width: 340px; margin-top: -26px; position: relative; z-index: 2; }
-  .layout-duo .slot { width: 96px; height: 96px; }
-  .layout-duo .stats { display: flex; flex-direction: column; gap: 24px; height: 100%; justify-content: center; }
-  .layout-duo .stat {
-    border-radius: 32px; padding: 20px 28px 22px;
-    grid-template-columns: 1fr auto; grid-template-areas: "id tag" "num num" "nodes nodes";
-    row-gap: 8px;
-  }
-  .layout-duo .stat-id img { width: 64px; height: 64px; }
-  .layout-duo .stat-id span { font-size: 38px; }
-  .layout-duo .tag { font-size: 28px; }
-  .layout-duo .num { font-size: 124px; padding: 2px 0 4px; }
-  .layout-duo .nodes { gap: 22px; }
-  .layout-duo .node img { width: 70px; height: 70px; }
-  .layout-duo .node .cap { font-size: 22px; }
-
-  /* ---- 3～4 人：雙欄 ---- */
-  .layout-quad { display: grid; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(2, 1fr); gap: 28px 36px; }
-  .layout-quad .card.center { grid-column: 1 / -1; justify-self: center; width: calc((100% - 36px) / 2); }
-  .layout-quad .card {
-    border-radius: 38px; padding: 18px 24px 18px 18px;
-    display: grid; grid-template-columns: 300px 1fr; gap: 18px; align-items: center;
-  }
-  .layout-quad .who {
-    display: grid; grid-template-columns: 224px 64px; grid-template-rows: auto auto; gap: 0 12px;
-    grid-template-areas: "fig coll" "name coll"; align-items: end;
-  }
-  .layout-quad .sports-companion { grid-area: fig; width: 224px; }
-  .layout-quad .nameplate { grid-area: name; font-size: 42px; padding: 2px 16px 6px; margin-top: -18px; position: relative; z-index: 2; }
-  .layout-quad .collection { grid-area: coll; flex-direction: column; align-self: center; gap: 10px; }
-  .layout-quad .slot { width: 64px; height: 64px; }
-  .layout-quad .stats { display: flex; flex-direction: column; gap: 14px; }
-  .layout-quad .stat {
-    border-radius: 26px; padding: 10px 20px 12px;
-    grid-template-columns: 1fr auto; grid-template-areas: "id tag" "num nodes";
-    column-gap: 14px; align-items: center;
-  }
-  .layout-quad .stat-id img { width: 44px; height: 44px; }
-  .layout-quad .stat-id span { font-size: 28px; }
-  .layout-quad .tag { font-size: 22px; }
-  .layout-quad .num { font-size: 88px; }
-  .layout-quad .nodes { gap: 10px; }
-  .layout-quad .node img { width: 54px; height: 54px; }
-  .layout-quad .node .cap { font-size: 17px; }
-
-  /* ---- 5～7 人：每人一列 ---- */
-  .layout-rows { display: grid; gap: 12px; }
-  .layout-rows .card {
-    border-radius: 30px; padding: 0 20px 0 14px;
-    display: grid; grid-template-columns: 560px 1fr; gap: 18px; align-items: center;
-  }
-  .layout-rows .who { display: flex; align-items: center; gap: 14px; height: 100%; }
-  .layout-rows .sports-companion { width: min(calc(var(--h) * 1.02), 128px); margin-top: calc(var(--h) * -0.1); }
-  .layout-rows .nameplate { flex: 1 1 auto; font-size: min(calc(var(--h) * .40), 50px); padding: 0 18px calc(var(--h) * .03); }
-  .layout-rows .collection { gap: 8px; flex: none; }
-  .layout-rows .slot { width: min(calc(var(--h) * .56), 64px); height: min(calc(var(--h) * .56), 64px); }
-  .layout-rows .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; height: 100%; padding: 8px 0; }
-  .layout-rows .stat {
-    border-radius: 22px; padding: 4px 18px 4px 12px;
-    grid-template-columns: min(calc(var(--h) * .82), 100px) 1fr auto;
-    grid-template-rows: 1fr auto 1fr;
-    grid-template-areas: "id num ." "id num nodes" "id num tag";
-    column-gap: 14px; align-items: center;
-  }
-  .layout-rows .stat-id { flex-direction: column; gap: 0; justify-content: center; }
-  .layout-rows .stat-id img { width: min(calc(var(--h) * .42), 56px); height: min(calc(var(--h) * .42), 56px); }
-  .layout-rows .stat-id span { font-size: min(calc(var(--h) * .2), 26px); line-height: 1.1; }
-  .layout-rows .num { font-size: min(calc(var(--h) * .74), 100px); text-align: right; }
-  .layout-rows .nodes { gap: 6px; align-self: end; }
-  .layout-rows .node img { width: min(calc(var(--h) * .38), 50px); height: min(calc(var(--h) * .38), 50px); }
-  .layout-rows .node .cap { display: none; }
-  .layout-rows .tag { font-size: min(calc(var(--h) * .16), 22px); justify-self: center; align-self: start; line-height: 1.2; }
-
-  /* ---- 狀態訊息（載入中、讀取失敗、無資料） ---- */
-  .notice {
-    position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%);
-    background: var(--cream); border: 6px solid var(--white); border-radius: 48px;
-    padding: 48px 80px; text-align: center;
-    box-shadow: 0 12px 0 rgba(31, 90, 61, .16);
-  }
-  .notice h2 { margin: 0; font-size: 72px; font-weight: 900; }
-  .notice p { margin: 18px 0 0; font-size: 30px; color: var(--muted); font-weight: 600; }
-
-  /* ===== 頁尾：兩項門檻 ===== */
-  .ftr {
-    position: absolute; left: 56px; right: 56px; bottom: 30px; height: 74px;
-    background: rgba(255, 248, 232, .94); border: 4px solid var(--white); border-radius: 999px;
-    display: flex; align-items: center; gap: 26px; padding: 0 32px;
-    box-shadow: 0 8px 0 rgba(31, 90, 61, .15);
-    overflow: hidden;
-  }
-  .ftr .grp { display: flex; align-items: center; gap: 12px; white-space: nowrap; font-size: 27px; font-weight: 700; color: var(--muted); }
-  .ftr .grp img { width: 46px; height: 46px; }
-  .ftr .grp b { color: var(--ink); font-weight: 900; font-size: 32px; font-variant-numeric: tabular-nums; margin: 0 6px; }
-  .ftr .grp .k { color: var(--ink); font-weight: 900; margin-right: 4px; }
-  .ftr .sep { width: 4px; height: 38px; border-radius: 2px; background: #e8d9b6; }
-  .ftr .keys { margin-left: auto; font-size: 20px; color: #8b7d68; font-weight: 600; white-space: nowrap; }
-  .progress { position: absolute; left: 0; bottom: 0; height: 6px; width: 0; background: var(--coral); border-radius: 0 3px 3px 0; opacity: .75; }
-
-  .img-missing { outline: 3px dashed #d33; }
-
-  @media (prefers-reduced-motion: reduce) {
-    .page.enter { animation: none; }
-    .card { transition: none; }
-  }
+/* 狀態 */
+#status{position:absolute;left:22px;bottom:16px;z-index:60;display:flex;gap:14px;align-items:center;font-size:16px;color:#ffb3a8}
+#offline{display:none;align-items:center;gap:7px}
+#offline i{width:12px;height:12px;border-radius:50%;background:#ff4b3a;animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+#paused{display:none;color:#fff;background:rgba(0,0,0,.45);padding:2px 10px;border-radius:6px}
+#demoTag{display:none;color:#9fd;opacity:.6}
+#pager{position:absolute;right:36px;top:812px;z-index:20;display:none;align-items:center;gap:8px;font-size:17px;color:#c9d4ea}
+#pager i{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.25)}
+#pager i.on{background:#f2c94c}
+#emptyMsg{position:absolute;left:1140px;top:520px;width:745px;text-align:center;font-size:30px;color:#c3cee6;display:none}
+.guide{position:absolute;z-index:99;pointer-events:none}
 </style>
 </head>
 <body>
-<div id="stage" aria-live="polite">
-  <header class="hdr">
-    <div class="grade-pill">
-      <div class="dot" aria-hidden="true"></div>
-      <div>
-        <div class="lbl" id="pillLabel">目前年級</div>
-        <div class="val" id="gradeLabel">—</div>
-      </div>
-    </div>
-    <img class="title-img" src="scene/title.png" alt="運動夥伴養成">
-    <div class="hdr-right">
-      <div class="chips">
-        <span class="chip demo" id="demoChip" hidden>示範模式</span>
-        <span class="chip pause" id="pauseChip" hidden>輪播暫停</span>
-        <span class="chip" id="pageChip" hidden>1 / 1</span>
-      </div>
-      <div class="sync" id="syncText">讀取健康統計中…</div>
-    </div>
-  </header>
-
-  <main id="main"></main>
-
-  <footer class="ftr">
-    <div class="grp"><img src="icons/jump-rope.png" alt=""><span class="k">跳繩</span>
-      <b>3,000</b>·<b>6,000</b>·<b>9,000</b></div>
-    <div class="sep"></div>
-    <div class="grp"><img src="icons/flying-disc.png" alt=""><span class="k">飛盤</span>
-      <b>600</b>·<b>800</b>·<b>1,000</b></div>
-    <div class="keys">← → 換頁　空白鍵 暫停　F 全螢幕</div>
-    <div class="progress" id="progress"></div>
-  </footer>
+<div id="stage">
+  <img class="bgimg" id="bg0" alt=""><img class="bgimg" id="bg1" alt="">
+  <div id="ambient"></div>
+  <div id="podium"></div>
+  <div id="list"></div>
+  <div id="shines"></div>
+  <div class="titleshine"><i></i></div>
+  <div id="emptyMsg">資料讀取中…</div>
+  <div id="pager"></div>
+  <canvas id="fx"></canvas>
+  <div id="achvLayer"></div>
+  <div id="wipe"><b class="wg1"></b><b class="wgap"></b><b class="wg2"></b><b class="wwhite"></b><b class="wmain"></b><b class="wwhite"></b><b class="wg2"></b><b class="wgap"></b><b class="wg1"></b></div>
+  <div id="status"><span id="offline"><i></i>離線中</span><span id="paused">❚❚ 暫停</span><span id="demoTag">DEMO</span></div>
 </div>
-
 <script>
+'use strict';
 /* =====================================================================
- * 【設定區】試算表、更新秒數、輪播秒數都在這裡修改
+ *  設定與常數
  * ===================================================================== */
-const CONFIG = {
-  // Google 試算表（唯讀連動）
-  SHEET_ID:   "1tkhV6y-pi0ubn9sxqedY5IyoRu8uS2OdsyjU_ElKcTQ",
-  SHEET_NAME: "健康統計",          // 僅供核對與顯示；實際以 GID 指定工作表
-  SHEET_GID:  "41490090",
-  QUERY:      "select A, B, C, E",  // A 年級、B 姓名、C 飛盤累計、E 跳繩累計
+const QS = new URLSearchParams(location.search);
+const DEMO = QS.get('demo') === '1';
+if (QS.get('fx')) CONFIG.EFFECTS = QS.get('fx');
+if (QS.get('mask')) CONFIG.MASK_NAME = QS.get('mask') === '1';
+if (QS.get('grade')) CONFIG.SHOW_GRADE = QS.get('grade') !== '0';
+const LITE = CONFIG.EFFECTS === 'lite';
+const ITEMS = CONFIG.ITEMS;
 
-  REFRESH_SECONDS: 30,   // 資料更新間隔（秒）
-  PAGE_SECONDS:    15,   // 每個年級停留秒數（秒）
-  GROUP_BY_GRADE:  false, // false＝不分年級，全部學生依試算表列順序排；true＝一個年級一頁
-  MAX_PER_PAGE:    2,     // 一頁幾位學生（目前兩人一頁；分年級時最多 7）
+const PODIUM = [                 // 依名次：第1名(金)、第2名(銀)、第3名(銅) 的腳底點
+  { x: 569, y: 655 }, { x: 227, y: 702 }, { x: 912, y: 725 }
+];
+const ROW_Y = [329, 388, 446, 502, 558, 613, 668, 724, 776];
+const CHAR = { w: 405, h: 413, footRatio: 0.98 };   // 640×652 → 內容高 600px 縮放成約 380px
+const ANIMALS = ['01-hedgehog','02-otter','03-red-fox','04-rabbit','05-turtle','06-duckling','07-red-panda',
+  '08-koala','09-giant-panda','10-lion','11-zebra','12-elephant','13-giraffe','14-brown-bear','15-wolf',
+  '16-deer','17-tiger','18-penguin','19-raccoon','20-squirrel','21-capybara'].map(n => 'animals/' + n + '.png');
+// 每隻動物頭部中心（原圖座標），用於 56px 圓形頭像裁切
+const HEAD = [[325,174],[304,153],[333,175],[333,169],[304,162],[307,177],[337,169],[322,163],[321,168],[319,168],
+  [320,167],[322,174],[327,158],[314,163],[321,176],[328,176],[317,166],[318,170],[329,170],[331,184],[312,169]];
+const AVA_K = 109 / 640;
+const CACHE_KEY = 'leaderboard-tv-cache-v1';
 
-  // 示範模式：預設關閉。改成 true，或在網址後加上 ?demo 即可啟用
-  DEMO_MODE: false,
+const $ = s => document.querySelector(s);
+const stage = $('#stage');
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const rand = (a, b) => a + Math.random() * (b - a);
+const el = (tag, cls, parent, style) => {
+  const e = document.createElement(tag); if (cls) e.className = cls;
+  if (style) Object.assign(e.style, style); if (parent) parent.appendChild(e); return e;
 };
 
-// 門檻與解鎖內容（由網頁依累計數字自行計算）
-const JUMP_LEVELS = [
-  { at: 3000, motion: "hop",    name: "小跳",   ms: 650 },
-  { at: 6000, motion: "spin",   name: "轉圈跳", ms: 950 },
-  { at: 9000, motion: "triple", name: "三連跳", ms: 1050 },
-];
-const DISC_LEVELS = [
-  { at: 600,  img: "accessories/headband.png", name: "運動頭帶" },
-  { at: 800,  img: "accessories/bandana.png",  name: "運動領巾" },
-  { at: 1000, img: "accessories/medal.png",    name: "星星獎牌" },
-];
-
-// 七隻夥伴，依學生順序指派
-const COMPANIONS = [
-  { id: "rabbit",    name: "兔子",   img: "characters/rabbit-idle.png" },
-  { id: "fox",       name: "狐狸",   img: "characters/fox-idle.png" },
-  { id: "hedgehog",  name: "刺蝟",   img: "characters/hedgehog-idle.png" },
-  { id: "otter",     name: "水獺",   img: "characters/otter-idle.png" },
-  { id: "turtle",    name: "烏龜",   img: "characters/turtle-idle.png" },
-  { id: "duckling",  name: "小鴨",   img: "characters/duckling-idle.png" },
-  { id: "red-panda", name: "小貓熊", img: "characters/red-panda-idle.png" },
-];
-
-/* 【示範資料】只在示範模式顯示。欄位順序同查詢結果：[年級, 姓名, 飛盤累計, 跳繩累計]
- * 要調整示範的班級、學生、累計數字，改這裡即可。 */
-const DEMO_ROWS = [
-  ["二年級", "林小晴", 820, 4200],
-  ["二年級", "陳宥安", 800, 6000],
-
-  ["三年級", "王子睿", 650, 3100],
-  ["三年級", "李沛恩", 1000, 9000],
-  ["三年級", "張語彤", 300, 1200],
-
-  ["四年級", "黃柏宇", 520, 9350],
-  ["四年級", "吳思妤", 1240, 12480],
-  ["四年級", "蔡承恩", 0, 0],
-  ["四年級", "許芯瑜", 799, 5999],
-
-  ["五年級", "周品妍", 610, 3000],
-  ["五年級", "鄭宇翔", 905, 7020],
-  ["五年級", "劉家豪", 1001, 9001],
-  ["五年級", "楊詩涵", 450, 2800],
-  ["五年級", "謝承佑", 820, 6800],
-
-  ["六年級", "江采潔", 820, 4200],
-  ["六年級", "簡志明", 800, 6000],
-  ["六年級", "羅以安", 520, 9350],
-  ["六年級", "葉子晴", "", 3500],
-  ["六年級", "范宇辰", 1050, ""],
-  ["六年級", "潘若彤", 0, 0],
-  ["六年級", "高語辰", 1200, 15020],
-];
-
 /* =====================================================================
- * 以下為程式本體
+ *  舞台縮放
  * ===================================================================== */
-const DEMO = CONFIG.DEMO_MODE || /[?&]demo\b/.test(location.search);
-const reducedMotionMQ = window.matchMedia ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
-const $ = (id) => document.getElementById(id);
-const fmt = (n) => n.toLocaleString("en-US", { maximumFractionDigits: 3 });
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-const state = {
-  groups: [],          // [{ key, label, students: [{ key, name, jump, disc, comp }] }]
-  pages: [],           // [{ id, groupKey, label, students }]
-  pageIndex: 0,
-  pageId: null,
-  elapsed: 0,          // 本頁已停留毫秒數
-  paused: false,
-  loaded: false,
-  lastOk: null,
-  lastError: null,
-  signature: "",
-  assignments: new Map(), // groupKey -> Map(studentKey -> companionIndex)
-};
-
-/* ---------- 舞台縮放（等比例適應 16:9 螢幕） ---------- */
+let stageScale = 1;
 function fitStage() {
-  const s = Math.min(innerWidth / 1920, innerHeight / 1080);
-  const x = (innerWidth - 1920 * s) / 2, y = (innerHeight - 1080 * s) / 2;
-  $("stage").style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+  const W = innerWidth, H = innerHeight;
+  stageScale = Math.min(W / 1920, H / 1080);
+  const tx = (W - 1920 * stageScale) / 2, ty = (H - 1080 * stageScale) / 2;
+  stage.style.transform = `translate(${tx}px,${ty}px) scale(${stageScale})`;
+  Confetti.resize();
 }
-addEventListener("resize", fitStage);
-fitStage();
+addEventListener('resize', fitStage);
 
-/* ---------- 規則計算 ---------- */
-function reached(count, levels) {
-  if (count == null) return [];
-  return levels.filter((l) => count >= l.at); // 由低往上，保留較低門檻
+/* =====================================================================
+ *  數字跑動（單一 rAF 迴圈）
+ * ===================================================================== */
+const tweens = new Map();
+let rafOn = false;
+const easeOutExpo = t => t >= 1 ? 1 : 1 - Math.pow(2, -10 * t);
+function roll(elm, from, to, dur = 1200, delay = 0) {
+  elm._val = to;
+  if (from === to && !tweens.has(elm)) { elm.textContent = fmt(to); return; }
+  tweens.set(elm, { from, to, start: performance.now() + delay, dur, last: null });
+  elm.textContent = fmt(from);
+  kick();
 }
-
-/* ---------- 資料整理 ---------- */
-function isBlank(v) { return v == null || (typeof v === "string" && v.trim() === ""); }
-
-function parseCount(v) {
-  if (isBlank(v)) return null;
-  if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  const s = String(v).replace(/[,，\s]/g, "");
-  return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : null;
-}
-
-function gradeLabel(v) {
-  if (isBlank(v)) return "未填年級";
-  const s = String(v).trim();
-  return /^\d+$/.test(s) ? `${s} 年級` : s;
-}
-
-// rows: [[年級, 姓名, 飛盤, 跳繩], ...]
-function buildGroups(rows) {
-  const groups = [], byKey = new Map();
-  for (const r of rows) {
-    if (r.every(isBlank)) continue;                 // 略過完全空白列
-    const gKey = !CONFIG.GROUP_BY_GRADE ? "*" : isBlank(r[0]) ? "" : String(r[0]).trim();
-    let g = byKey.get(gKey);
-    if (!g) { g = { key: gKey, label: CONFIG.GROUP_BY_GRADE ? gradeLabel(r[0]) : "全校", students: [], seen: {} }; byKey.set(gKey, g); groups.push(g); }
-    const name = isBlank(r[1]) ? "（未填姓名）" : String(r[1]).trim();
-    const grade = isBlank(r[0]) ? "" : gradeLabel(r[0]);
-    const key = (CONFIG.GROUP_BY_GRADE ? "" : grade + "/") + name;
-    g.seen[key] = (g.seen[key] || 0) + 1;
-    g.students.push({ key: key + "#" + g.seen[key], name, grade, disc: parseCount(r[2]), jump: parseCount(r[3]) });
+function kick() { if (!rafOn) { rafOn = true; requestAnimationFrame(frame); } }
+function frame(now) {
+  for (const [e, t] of tweens) {
+    if (!e.isConnected) { tweens.delete(e); continue; }
+    const p = Math.max(0, Math.min(1, (now - t.start) / t.dur));
+    const v = Math.round(t.from + (t.to - t.from) * easeOutExpo(p));
+    if (v !== t.last) { e.textContent = fmt(v); t.last = v; }
+    if (p >= 1) tweens.delete(e);
   }
-  groups.forEach((g) => delete g.seen);
-  return groups;
+  const busy = Confetti.step(now);
+  if (tweens.size || busy) requestAnimationFrame(frame); else rafOn = false;
 }
 
-// 指派夥伴：仍在同組的學生保留原夥伴，新同學依序拿未使用的夥伴
-function assignCompanions(groups) {
-  const next = new Map();
-  for (const g of groups) {
-    const prev = state.assignments.get(g.key) || new Map();
-    const map = new Map(), used = new Set();
-    g.students.forEach((s) => {
-      if (prev.has(s.key)) { map.set(s.key, prev.get(s.key)); used.add(prev.get(s.key)); }
-    });
-    const per = CONFIG.MAX_PER_PAGE;
-    g.students.forEach((s, i) => {
-      if (map.has(s.key)) return;
-      const start = Math.floor(i / per) * per;      // 同一頁的其他同學
-      const mates = new Set(g.students.slice(start, start + per).filter((m) => map.has(m.key)).map((m) => map.get(m.key)));
-      const N = COMPANIONS.length;
-      const order = Array.from({ length: N }, (_, k) => (i + k) % N);
-      let idx = order.find((k) => !used.has(k) && !mates.has(k));      // 先用還沒出現過的夥伴
-      if (idx === undefined) idx = order.find((k) => !mates.has(k));    // 超過七人時循環使用，但同頁不重複
-      if (idx === undefined) idx = i % N;
-      map.set(s.key, idx); used.add(idx);
-    });
-    g.students.forEach((s) => (s.comp = map.get(s.key)));
-    next.set(g.key, map);
+/* =====================================================================
+ *  彩帶紙花（canvas，最多 150 粒子，3 秒內落完）
+ * ===================================================================== */
+const Confetti = (() => {
+  const cv = $('#fx'), ctx = cv.getContext('2d');
+  let parts = [], k = 1, t0 = 0, lastT = 0;
+  const COLORS = ['#ffd54a', '#ffe9a3', '#f5b800', '#ffffff', '#e8a317', '#fff4c9', '#d4a017'];
+  function resize() {
+    k = Math.min(2, Math.max(1, stageScale * (devicePixelRatio || 1)));
+    cv.width = Math.round(1920 * k); cv.height = Math.round(1080 * k);
   }
-  state.assignments = next;
-}
-
-function buildPages(groups) {
-  const pages = [];
-  for (const g of groups) {
-    const n = Math.max(1, Math.ceil(g.students.length / CONFIG.MAX_PER_PAGE));
-    for (let p = 0; p < n; p++) {
-      pages.push({
-        id: g.key + "|" + p, groupKey: g.key,
-        label: !CONFIG.GROUP_BY_GRADE
-          ? (() => { const a = p * CONFIG.MAX_PER_PAGE + 1, b = Math.min(g.students.length, a + CONFIG.MAX_PER_PAGE - 1); return a === b ? `第 ${a} 位` : `第 ${a}–${b} 位`; })()
-          : n > 1 ? `${g.label}（${p + 1}/${n}）` : g.label,
-        students: g.students.slice(p * CONFIG.MAX_PER_PAGE, (p + 1) * CONFIG.MAX_PER_PAGE),
-      });
+  function burst(x, y) {
+    if (LITE) return;
+    parts = [];
+    for (let i = 0; i < 150; i++) {
+      const ribbon = i % 3 === 0;
+      const ang = rand(-Math.PI * 0.82, -Math.PI * 0.18);
+      const sp = rand(700, 1500);
+      parts.push({ x: x + rand(-120, 120), y: y + rand(-20, 10), vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp,
+        rot: rand(0, 6.28), vr: rand(-9, 9), flip: rand(0, 6.28), vf: rand(6, 14),
+        w: ribbon ? rand(4, 6) : rand(9, 14), h: ribbon ? rand(20, 30) : rand(6, 10),
+        c: COLORS[i % COLORS.length], ribbon, wob: rand(0, 6.28) });
     }
+    t0 = lastT = performance.now(); kick();
   }
-  return pages;
-}
-
-/* ---------- 套用新資料（保留目前年級與輪播進度） ---------- */
-function applyRows(rows) {
-  const groups = buildGroups(rows);
-  assignCompanions(groups);
-  const sig = JSON.stringify(groups);
-  const firstTime = !state.loaded;
-  state.loaded = true;
-  if (!firstTime && sig === state.signature) return;   // 沒有新數據
-  state.signature = sig;
-  state.groups = groups;
-  state.pages = buildPages(groups);
-
-  if (firstTime) { state.pageIndex = 0; state.elapsed = 0; showPage(true); return; }
-
-  let idx = state.pages.findIndex((p) => p.id === state.pageId);
-  if (idx < 0) {
-    const gk = state.pageId ? state.pageId.split("|")[0] : null;
-    idx = state.pages.findIndex((p) => p.groupKey === gk);
-  }
-  if (idx < 0) { state.pageIndex = Math.min(state.pageIndex, Math.max(0, state.pages.length - 1)); state.elapsed = 0; showPage(true); return; }
-  state.pageIndex = idx;
-  refreshCurrentPage();
-}
-
-/* ---------- 畫面產生 ---------- */
-function layoutFor(n) {
-  if (n <= 2) return "duo";
-  if (n <= 4) return "quad";
-  return "rows";
-}
-
-function nodesHTML(count, levels) {
-  return levels.map((l) => {
-    const ok = count != null && count >= l.at;
-    return `<div class="node"><img src="icons/${ok ? "milestone-earned" : "milestone-pending"}.png" alt="${ok ? "已達" : "未達"} ${fmt(l.at)}"><span class="cap">${fmt(l.at)}</span></div>`;
-  }).join("");
-}
-
-function statHTML(kind, count) {
-  const isJump = kind === "jump";
-  const levels = isJump ? JUMP_LEVELS : DISC_LEVELS;
-  const got = reached(count, levels);
-  let tag, off = false;
-  if (count == null) { tag = "待補資料"; off = true; }
-  else if (isJump) { tag = got.length ? "動作：" + got[got.length - 1].name : "動作未解鎖"; off = !got.length; }
-  else { tag = `配件 ${got.length}/3`; off = !got.length; }
-  return `<div class="stat stat--${kind}">
-      <div class="stat-id"><img src="icons/${isJump ? "jump-rope" : "flying-disc"}.png" alt=""><span>${isJump ? "跳繩" : "飛盤"}</span></div>
-      <div class="num${count == null ? " na" : ""}">${count == null ? "—" : fmt(count)}</div>
-      <div class="nodes">${nodesHTML(count, levels)}</div>
-      <div class="tag${off ? " off" : ""}">${tag}</div>
-    </div>`;
-}
-
-function collectionHTML(disc) {
-  const got = reached(disc, DISC_LEVELS);
-  return DISC_LEVELS.map((l, i) => i < got.length
-    ? `<div class="slot" title="${l.name}"><img src="${l.img}" alt="${l.name}"></div>`
-    : `<div class="slot empty" aria-hidden="true"></div>`).join("");
-}
-
-function topMotion(jump) {
-  const got = reached(jump, JUMP_LEVELS);
-  return got.length ? got[got.length - 1].motion : "";
-}
-
-function cardHTML(s, extraClass) {
-  const c = COMPANIONS[s.comp];
-  return `<article class="card ${extraClass || ""}" data-key="${esc(s.key)}" data-top-motion="${topMotion(s.jump)}">
-    ${!CONFIG.GROUP_BY_GRADE && s.grade ? `<div class="grade-tag">${esc(s.grade)}</div>` : ""}
-    <div class="who">
-      <div class="sports-companion"><img class="sports-companion__figure" src="${c.img}" alt="${c.name}夥伴"></div>
-      <div class="nameplate">${esc(s.name)}</div>
-      <div class="collection" aria-label="配件收藏">${collectionHTML(s.disc)}</div>
-    </div>
-    <div class="stats">${statHTML("jump", s.jump)}${statHTML("disc", s.disc)}</div>
-  </article>`;
-}
-
-function renderPage(page, animate) {
-  const main = $("main");
-  const n = page.students.length;
-  const layout = layoutFor(n);
-  let cls = "page layout-" + layout;
-  if (layout === "duo" && n === 1) cls += " single";
-  const cards = page.students.map((s, i) =>
-    cardHTML(s, layout === "quad" && n === 3 && i === 2 ? "center" : "")).join("");
-  main.innerHTML = `<section class="${cls}${animate && !reducedMotionMQ.matches ? " enter" : ""}">${cards}</section>`;
-  const sec = main.firstElementChild;
-  if (layout === "rows") {
-    const H = main.clientHeight, gap = 12;
-    const h = (H - gap * (n - 1)) / n;
-    sec.style.gridTemplateRows = `repeat(${n}, 1fr)`;
-    sec.style.setProperty("--h", (h - 10) + "px");  // 扣掉卡片框線
-  }
-  if (layout === "quad" && n <= 2) sec.style.gridTemplateRows = "1fr";
-  watchImages(sec);
-  fitTexts(sec);
-}
-
-// 同一組學生只有數字變化時，就地更新，不打斷動畫
-function patchPage(page) {
-  const cards = [...$("main").querySelectorAll(".card")];
-  const same = cards.length === page.students.length &&
-    cards.every((el, i) => el.dataset.key === page.students[i].key &&
-      el.querySelector(".sports-companion__figure").getAttribute("src") === COMPANIONS[page.students[i].comp].img);
-  if (!same) return false;
-  cards.forEach((el, i) => {
-    const s = page.students[i];
-    el.dataset.topMotion = topMotion(s.jump);
-    el.querySelector(".nameplate").textContent = s.name;
-    el.querySelector(".collection").innerHTML = collectionHTML(s.disc);
-    el.querySelector(".stats").innerHTML = statHTML("jump", s.jump) + statHTML("disc", s.disc);
-  });
-  watchImages($("main"));
-  fitTexts($("main"));
-  return true;
-}
-
-function updateHeader() {
-  const page = state.pages[state.pageIndex];
-  $("gradeLabel").textContent = page ? page.label : "—";
-  const total = state.groups.reduce((t, g) => t + g.students.length, 0);
-  $("pillLabel").textContent = CONFIG.GROUP_BY_GRADE ? "目前年級" : `全校學生・共 ${total} 位`;
-  const chip = $("pageChip");
-  chip.hidden = state.pages.length < 1;
-  chip.textContent = `${state.pages.length ? state.pageIndex + 1 : 0} / ${state.pages.length}`;
-  $("pauseChip").hidden = !state.paused;
-  $("demoChip").hidden = !DEMO;
-}
-
-function showNotice(title, sub) {
-  cancelMotions();
-  $("main").innerHTML = `<div class="notice"><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ""}</div>`;
-}
-
-function showPage(animate) {
-  cancelMotions();
-  const page = state.pages[state.pageIndex];
-  if (!page) {
-    state.pageId = null;
-    updateHeader();
-    showNotice("健康統計目前沒有學生資料", "資料表新增學生後會自動顯示");
-    return;
-  }
-  state.pageId = page.id;
-  renderPage(page, animate);
-  updateHeader();
-  playMotionSequence();
-}
-
-function refreshCurrentPage() {
-  const page = state.pages[state.pageIndex];
-  if (!page) { showPage(false); return; }
-  state.pageId = page.id;
-  if (!patchPage(page)) { cancelMotions(); renderPage(page, false); }
-  updateHeader();
-}
-
-/* ---------- 文字自動縮小，避免裁切 ---------- */
-function fitTexts(root) {
-  root.querySelectorAll(".num, .nameplate").forEach((el) => {
-    el.style.fontSize = "";
-    let size = parseFloat(getComputedStyle(el).fontSize);
-    const min = size * 0.45;
-    while (el.scrollWidth > el.clientWidth + 1 && size > min) {
-      size -= 2; el.style.fontSize = size + "px";
+  function step(now) {
+    if (!parts.length) return false;
+    const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+    const age = (now - t0) / 1000;
+    ctx.setTransform(k, 0, 0, k, 0, 0);
+    ctx.clearRect(0, 0, 1920, 1080);
+    if (age > 3) { parts = []; return false; }
+    const alpha = age > 2.4 ? Math.max(0, (3 - age) / 0.6) : 1;
+    ctx.globalAlpha = alpha;
+    for (const p of parts) {
+      p.vy += 1500 * dt; p.vx *= (1 - 1.6 * dt); p.vy *= (1 - 0.9 * dt);
+      p.wob += dt * 6; p.x += (p.vx + Math.sin(p.wob) * 60) * dt; p.y += p.vy * dt;
+      p.rot += p.vr * dt; p.flip += p.vf * dt;
+      if (p.y > 1120) continue;
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.scale(1, Math.cos(p.flip));
+      ctx.fillStyle = p.c; ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); ctx.restore();
     }
-  });
-}
-
-/* ---------- 圖片檢查 ---------- */
-const assetReport = { ok: new Set(), failed: new Set() };
-window.__assetReport = assetReport;
-function watchImages(root) {
-  root.querySelectorAll("img").forEach((img) => {
-    const mark = () => {
-      if (img.naturalWidth > 0) assetReport.ok.add(img.getAttribute("src"));
-      else { assetReport.failed.add(img.getAttribute("src")); img.classList.add("img-missing"); console.error("圖片載入失敗：", img.getAttribute("src")); }
-    };
-    if (img.complete) mark(); else { img.addEventListener("load", mark, { once: true }); img.addEventListener("error", mark, { once: true }); }
-  });
-}
-
-// 預載所有素材，含三種動作特效圖，並確認 companion-motion.css 已生效
-const ALL_ASSETS = [
-  "scene/meadow.webp", "scene/title.png",
-  ...COMPANIONS.map((c) => c.img),
-  "icons/jump-rope.png", "icons/flying-disc.png", "icons/milestone-earned.png", "icons/milestone-pending.png", "icons/reward-star.png",
-  ...DISC_LEVELS.map((l) => l.img),
-  "motion/landing-puffs.png", "motion/spin-trail.png", "motion/triple-hop-stars.png",
-];
-function preloadAssets() {
-  return Promise.all(ALL_ASSETS.map((src) => new Promise((res) => {
-    const im = new Image();
-    im.onload = () => { assetReport.ok.add(src); res(); };
-    im.onerror = () => { assetReport.failed.add(src); console.error("素材載入失敗：", src); res(); };
-    im.src = src;
-  })));
-}
-function checkMotionCSS() {
-  const probe = document.createElement("div");
-  probe.style.cssText = "position:absolute;left:-9999px;top:0;width:10px;height:10px;";
-  probe.innerHTML = '<div class="sports-companion"><img class="sports-companion__figure" alt=""></div>';
-  document.body.appendChild(probe);
-  const box = probe.firstChild, fig = box.firstChild;
-  const result = {};
-  for (const m of ["hop", "spin", "triple"]) {
-    box.setAttribute("data-motion", m);
-    result[m] = {
-      animation: getComputedStyle(fig).animationName,
-      effect: getComputedStyle(box, "::after").backgroundImage,
-    };
+    return true;
   }
-  probe.remove();
-  const ok = Object.values(result).every((r) => r.animation.startsWith("sports-companion") && /\.png/.test(r.effect));
-  if (!ok) console.error("companion-motion.css 未正確載入：", result);
-  window.__motionCheck = { ok, result };
-  return ok;
-}
+  return { resize, burst, step };
+})();
 
-/* ---------- 動作播放：依學生順序，一次一位 ---------- */
-let motionToken = 0, motionTimers = [];
-const MOTION_START_DELAY = 900, MOTION_GAP = 350;
-function later(fn, ms) { motionTimers.push(setTimeout(fn, ms)); }
-function cancelMotions() {
-  motionToken++;
-  motionTimers.forEach(clearTimeout); motionTimers = [];
-  document.querySelectorAll("#main .sports-companion[data-motion]").forEach((el) => el.removeAttribute("data-motion"));
-  document.querySelectorAll("#main .card.is-playing").forEach((el) => el.classList.remove("is-playing"));
-}
-function playMotionSequence() {
-  if (reducedMotionMQ.matches) return;               // 減少動態：只顯示數字與達標
-  const token = motionToken;
-  const cards = [...$("main").querySelectorAll(".card")];
-  let i = 0;
-  const step = () => {
-    if (token !== motionToken) return;
-    while (i < cards.length && !cards[i].dataset.topMotion) i++;   // 未達 3,000 次維持站姿
-    if (i >= cards.length) return;
-    const card = cards[i++];
-    if (!card.isConnected) return;
-    const motion = card.dataset.topMotion;
-    const box = card.querySelector(".sports-companion");
-    const fig = box.querySelector(".sports-companion__figure");
-    const lvl = JUMP_LEVELS.find((l) => l.motion === motion);
-    let done = false;
-    const finish = () => {
-      if (done) return; done = true;
-      fig.removeEventListener("animationend", onEnd);
-      box.removeAttribute("data-motion");            // 回到站姿
-      card.classList.remove("is-playing");
-      if (token === motionToken) later(step, MOTION_GAP);
-    };
-    const onEnd = (e) => { if (e.target === fig) finish(); };
-    fig.addEventListener("animationend", onEnd);
-    card.classList.add("is-playing");
-    box.setAttribute("data-motion", motion);
-    later(finish, (lvl ? lvl.ms : 1000) + 400);      // 保險：動畫事件沒觸發也會收回
-  };
-  later(step, MOTION_START_DELAY);
-}
-if (reducedMotionMQ.addEventListener) reducedMotionMQ.addEventListener("change", () => { if (reducedMotionMQ.matches) cancelMotions(); });
+/* =====================================================================
+ *  資料：讀取、解析、快取
+ * ===================================================================== */
+let students = [];             // [{key, grade, name, animal, jump:{count,level}, disc:{count,level}}]
+let dataVersion = 0;
+const lastShown = {};          // item key → Map(student key → {rank, tier}) 上次顯示時的狀態
 
-/* ---------- 輪播 ---------- */
-function goto(delta) {
-  if (!state.pages.length) return;
-  state.pageIndex = (state.pageIndex + delta + state.pages.length) % state.pages.length;
-  state.elapsed = 0;
-  showPage(true);
-}
-let lastTick = performance.now();
-setInterval(() => {
-  const now = performance.now(), dt = now - lastTick; lastTick = now;
-  const total = CONFIG.PAGE_SECONDS * 1000;
-  if (!state.paused && state.pages.length) {
-    state.elapsed += dt;
-    if (state.elapsed >= total) {
-      if (state.pages.length > 1) goto(1);
-      else { state.elapsed = 0; playMotionSequence(); }
-    }
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(f); rows.push(row); row = []; f = '';
+    } else f += c;
   }
-  $("progress").style.width = state.pages.length ? Math.min(100, state.elapsed / total * 100) + "%" : "0";
-}, 200);
-
-addEventListener("keydown", (e) => {
-  if (e.key === "ArrowRight") { goto(1); e.preventDefault(); }
-  else if (e.key === "ArrowLeft") { goto(-1); e.preventDefault(); }
-  else if (e.key === " " || e.code === "Space") { state.paused = !state.paused; updateHeader(); e.preventDefault(); }
-  else if (e.key === "f" || e.key === "F") {
-    if (document.fullscreenElement) document.exitFullscreen && document.exitFullscreen();
-    else document.documentElement.requestFullscreen && document.documentElement.requestFullscreen().catch(() => {});
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+const toNum = v => {
+  if (typeof v === 'number') return isFinite(v) ? Math.max(0, v) : 0;
+  const n = Number(String(v ?? '').replace(/[,，\s]/g, ''));
+  return isFinite(n) && String(v ?? '').trim() !== '' ? Math.max(0, n) : 0;
+};
+function findCol(headers, name) {
+  const h = headers.map(x => String(x ?? '').replace(/\s/g, ''));
+  let i = h.indexOf(name);
+  if (i < 0) i = h.findIndex(x => x.includes(name));
+  return i;
+}
+function tableToStudents(table) {
+  if (!table || table.length < 1) throw new Error('empty table');
+  const head = table[0];
+  const col = {};
+  for (const n of ['年級', '姓名', '飛盤累計', '飛盤級距', '跳繩累計', '跳繩級距']) col[n] = findCol(head, n);
+  if (col['姓名'] < 0) throw new Error('找不到「姓名」欄');
+  const get = (r, n) => col[n] >= 0 ? (r[col[n]] ?? '') : '';
+  const out = [], seen = {};
+  for (let i = 1; i < table.length; i++) {
+    const r = table[i];
+    const name = String(get(r, '姓名')).trim();
+    if (!name) continue;
+    const grade = String(get(r, '年級')).trim();
+    let key = grade + '|' + name;
+    seen[key] = (seen[key] || 0) + 1; if (seen[key] > 1) key += '#' + seen[key];
+    const s = { key, grade, name, animal: out.length % 21 };
+    for (const it of ITEMS) s[it.key] = { count: toNum(get(r, it.countField)), level: String(get(r, it.levelField)).trim() };
+    out.push(s);
   }
-});
-
-/* ---------- 讀取 Google 試算表（Google Charts 官方載入器 + Query） ---------- */
-let chartsReady = null;
-function loadGoogleCharts() {
-  if (chartsReady) return chartsReady;
-  chartsReady = new Promise((resolve, reject) => {
-    const s = document.createElement("script");
-    s.src = "https://www.gstatic.com/charts/loader.js";
-    s.onload = () => {
-      try {
-        google.charts.load("current", { packages: ["corechart"], language: "zh-TW" });
-        google.charts.setOnLoadCallback(() => resolve());
-      } catch (err) { reject(err); }
-    };
-    s.onerror = () => reject(new Error("無法載入 Google Charts"));
+  return out;
+}
+function fetchTimeout(url, ms = 15000) {
+  const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
+  return fetch(url, { cache: 'no-store', signal: ac.signal }).finally(() => clearTimeout(t));
+}
+function jsonp(url, ms = 15000) {
+  return new Promise((res, rej) => {
+    const cb = '__gviz' + Date.now() + Math.floor(Math.random() * 1e6);
+    const s = document.createElement('script');
+    const done = (fn, v) => { clearTimeout(t); delete window[cb]; s.remove(); fn(v); };
+    const t = setTimeout(() => done(rej, new Error('jsonp timeout')), ms);
+    window[cb] = data => done(res, data);
+    s.onerror = () => done(rej, new Error('jsonp error'));
+    s.src = url.replace('{CB}', cb);
     document.head.appendChild(s);
   });
-  chartsReady.catch(() => { chartsReady = null; });  // 下次再重試載入
-  return chartsReady;
+}
+function gvizToTable(resp) {
+  if (!resp || resp.status === 'error' || !resp.table) throw new Error('gviz error');
+  const cols = resp.table.cols.map(c => c.label || '');
+  const rows = resp.table.rows.map(r => (r.c || []).map(c => c == null ? '' : (c.v != null ? c.v : (c.f ?? ''))));
+  return cols.some(x => x) ? [cols, ...rows] : rows;
+}
+async function loadSheet() {
+  const base = `https://docs.google.com/spreadsheets/d/${CONFIG.SHEET_ID}/gviz/tq`;
+  try {
+    const r = await fetchTimeout(`${base}?tqx=out:csv&gid=${CONFIG.GID}&headers=1&_=${Date.now()}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const txt = await r.text();
+    if (/^\s*</.test(txt)) throw new Error('not csv');
+    return parseCSV(txt);
+  } catch (e) {
+    const resp = await jsonp(`${base}?tqx=responseHandler:{CB}&gid=${CONFIG.GID}&headers=1&_=${Date.now()}`);
+    return gvizToTable(resp);
+  }
+}
+function setOffline(on) { $('#offline').style.display = on ? 'flex' : 'none'; }
+function acceptTable(table, save) {
+  const list = tableToStudents(table);
+  students = list; dataVersion++;
+  if (save) try { localStorage.setItem(CACHE_KEY, JSON.stringify({ t: Date.now(), table })); } catch (e) {}
+  onDataChanged();
+}
+async function refresh() {
+  try { acceptTable(await loadSheet(), true); setOffline(false); }
+  catch (e) { setOffline(true); console.warn('資料讀取失敗，沿用上次資料', e); }
+  setTimeout(refresh, CONFIG.REFRESH_SECONDS * 1000);
+}
+function loadCache() {
+  try { const c = JSON.parse(localStorage.getItem(CACHE_KEY)); if (c && c.table) acceptTable(c.table, false); } catch (e) {}
 }
 
-function sheetURL() {
-  return `https://docs.google.com/spreadsheets/d/${CONFIG.SHEET_ID}/gviz/tq?gid=${CONFIG.SHEET_GID}&headers=1`;
+/* ---------- 示範資料 (?demo=1) ---------- */
+function startDemo() {
+  $('#demoTag').style.display = 'inline';
+  const N = Math.max(1, Math.min(60, parseInt(QS.get('n') || '25', 10)));
+  const sur = '陳林黃張李王吳劉蔡楊許鄭謝郭洪曾邱廖賴周徐蘇葉莊呂江何蕭羅高';
+  const giv = '家宇承恩宥廷子晴品妤柏翰語彤思辰冠廷芷若昱安怡君俊傑心瑜書豪靖雯沛云';
+  const table = [['年級', '姓名', '飛盤累計', '飛盤級距', '跳繩累計', '跳繩級距']];
+  const used = new Set();
+  for (let i = 0; i < N; i++) {
+    let nm; do {
+      nm = sur[Math.floor(Math.random() * sur.length)] + giv[Math.floor(Math.random() * giv.length)] + (Math.random() < .85 ? giv[Math.floor(Math.random() * giv.length)] : '');
+    } while (used.has(nm)); used.add(nm);
+    const g = '三四五六'[Math.floor(Math.random() * 4)] + '年' + (1 + Math.floor(Math.random() * 6)) + '班';
+    table.push([g, nm, Math.floor(rand(50, 1050)), '', Math.floor(rand(300, 9800)), '']);
+  }
+  const labelRows = () => {
+    for (let i = 1; i < table.length; i++) {
+      table[i][3] = autoLevel(ITEMS[1].thresholds, table[i][2]);
+      table[i][5] = autoLevel(ITEMS[0].thresholds, table[i][4]);
+    }
+  };
+  const asCsvLike = () => table.map((r, i) => i === 0 ? r.slice() : r.map((v, j) => (j === 2 || j === 4) ? fmt(v) : v)); // 含千分位，測試解析
+  labelRows(); acceptTable(asCsvLike(), false);
+  setInterval(() => {
+    const k = 3 + Math.floor(Math.random() * 3);
+    for (let j = 0; j < k; j++) {
+      const r = table[1 + Math.floor(Math.random() * N)];
+      if (Math.random() < .5) r[4] += Math.floor(rand(150, 1400)); else r[2] += Math.floor(rand(20, 160));
+    }
+    labelRows(); acceptTable(asCsvLike(), false);
+  }, 10000);
 }
 
-function fetchSheetRows() {
-  return loadGoogleCharts().then(() => new Promise((resolve, reject) => {
-    const q = new google.visualization.Query(sheetURL(), { sendMethod: "scriptInjection" });
-    q.setQuery(CONFIG.QUERY);
-    q.setTimeout(20);
-    q.send((res) => {
-      if (res.isError()) { reject(new Error(res.getMessage() + " " + res.getDetailedMessage())); return; }
-      const dt = res.getDataTable();
-      const labels = [0, 1, 2, 3].map((c) => dt.getColumnLabel(c));
-      window.__sheetColumns = labels;
-      if (!/飛盤/.test(labels[2]) || !/跳繩/.test(labels[3])) console.warn("欄位標題與預期不同（C 應為飛盤、E 應為跳繩）：", labels);
-      const rows = [];
-      for (let r = 0; r < dt.getNumberOfRows(); r++) {
-        rows.push([0, 1, 2, 3].map((c) => {
-          const v = dt.getValue(r, c);
-          if (c < 2 && v != null && typeof v !== "string") return dt.getFormattedValue(r, c);
-          return v;
-        }));
-      }
-      window.__sheetRowCount = rows.length;
-      resolve(rows);
-    });
-  }));
+/* =====================================================================
+ *  排名計算
+ * ===================================================================== */
+function tierOf(th, n) { let t = 0; for (const v of th) if (n >= v) t++; return t; }
+function autoLevel(th, n) { const t = tierOf(th, n); return t ? fmt(th[t - 1]) + '+' : '未達標'; }
+function standings(item) {
+  const arr = students.map(s => ({ s, key: s.key, count: s[item.key].count, sheetLevel: s[item.key].level }));
+  arr.sort((a, b) => b.count - a.count || a.s.name.localeCompare(b.s.name, 'zh-Hant') || a.s.grade.localeCompare(b.s.grade, 'zh-Hant'));
+  arr.forEach((e, i) => {
+    e.rank = (i > 0 && arr[i - 1].count === e.count) ? arr[i - 1].rank : i + 1;
+    e.tier = tierOf(item.thresholds, e.count);
+    e.levelText = (CONFIG.LEVEL_TEXT === 'sheet' && e.sheetLevel) ? e.sheetLevel : autoLevel(item.thresholds, e.count);
+  });
+  return arr;
+}
+const displayName = s => {
+  if (!CONFIG.MASK_NAME) return s.name;
+  const c = [...s.name];
+  if (c.length <= 1) return s.name;
+  if (c.length === 2) return c[0] + '○';
+  return c[0] + '○'.repeat(c.length - 2) + c[c.length - 1];
+};
+function layoutFor(n) { return n <= 12 ? { mode: 'single', per: 9 } : { mode: 'dual', per: 18 }; }
+function pagesFor(st) {
+  const { per } = layoutFor(st.length), rest = st.slice(3), pages = [];
+  for (let i = 0; i < rest.length; i += per) pages.push(rest.slice(i, i + per));
+  return pages.length ? pages : [[]];
+}
+function rowPos(mode, i) {
+  if (mode === 'single') return { x: 1140, y: ROW_Y[i] - 26, w: 745 };
+  const col = Math.floor(i / 9), r = i % 9;
+  return { x: col ? 1523 : 1140, y: ROW_Y[r] - 26, w: 362 };
 }
 
-function timeText(d) {
-  return d.toLocaleTimeString("zh-TW", { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
+/* =====================================================================
+ *  畫面元件
+ * ===================================================================== */
+const podiumLayer = $('#podium'), listLayer = $('#list'), achvLayer = $('#achvLayer');
+const scene = { item: null, st: [], mode: 'single', pages: [[]], page: 0, rows: new Map(), slots: [null, null, null], timers: [], phase: 'idle' };
+
+function fitText(e, min) {
+  let fs = parseFloat(getComputedStyle(e).fontSize);
+  e.style.fontSize = '';
+  fs = parseFloat(getComputedStyle(e).fontSize);
+  while (e.scrollWidth > e.clientWidth + 1 && fs > min) { fs -= 1; e.style.fontSize = fs + 'px'; }
 }
-function setSync() {
-  const el = $("syncText");
-  if (DEMO) { el.textContent = "目前顯示示範資料"; el.classList.remove("stale"); return; }
-  if (state.lastError && state.lastOk) { el.textContent = `暫未更新 · 最近成功 ${timeText(state.lastOk)}`; el.classList.add("stale"); }
-  else if (state.lastOk) { el.textContent = `已更新 ${timeText(state.lastOk)}`; el.classList.remove("stale"); }
-  else if (state.lastError) { el.textContent = "暫未更新"; el.classList.add("stale"); }
+function avatarStyle(idx) {
+  const [cx, cy] = HEAD[idx];
+  return { backgroundImage: `url(${ANIMALS[idx]})`, backgroundPosition: `${(26 - cx * AVA_K).toFixed(1)}px ${(28 - cy * AVA_K).toFixed(1)}px` };
+}
+function shineSync(e) { e.style.animationDelay = (-(performance.now() % 6000)) + 'ms'; }
+function flash(cntEl) {
+  const f = cntEl.querySelector('.flash'), v = cntEl.querySelector('.v');
+  f.animate([{ opacity: 0 }, { opacity: 1, offset: .25 }, { opacity: 0 }], { duration: 1100, easing: 'ease-out' });
+  v.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.14)', offset: .3 }, { transform: 'scale(1)' }], { duration: 700, easing: 'ease-out' });
+}
+function showUp(upEl, n) {
+  upEl.innerHTML = '<i class="tri"></i>' + n;
+  upEl.getAnimations().forEach(a => a.cancel());
+  upEl.animate([
+    { opacity: 0, transform: 'translateY(8px) scale(.6)' },
+    { opacity: 1, transform: 'translateY(0) scale(1.15)', offset: .05 },
+    { opacity: 1, transform: 'translateY(0) scale(1)', offset: .1 },
+    { opacity: 1, offset: .92 }, { opacity: 0 }], { duration: 5000, easing: 'linear' });
+}
+function achievement(x, y, item, tier) {
+  const a = el('div', 'achv', achvLayer, { left: x + 'px', top: y + 'px' });
+  const b = el('div', 'burst', a); const p = el('div', 'pill', a);
+  p.innerHTML = '達標！<small>' + fmt(item.thresholds[tier - 1]) + ' 次</small>';
+  b.animate([{ transform: 'scale(.2) rotate(0)', opacity: 0 }, { transform: 'scale(1.2) rotate(40deg)', opacity: .9, offset: .2 },
+    { transform: 'scale(1) rotate(120deg)', opacity: .7, offset: .8 }, { transform: 'scale(1.3) rotate(150deg)', opacity: 0 }], { duration: 3000 });
+  p.animate([{ transform: 'translate(-50%,-50%) scale(0)', opacity: 0 }, { transform: 'translate(-50%,-50%) scale(1.25)', opacity: 1, offset: .1 },
+    { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: .18 }, { transform: 'translate(-50%,-50%) scale(1)', opacity: 1, offset: .85 },
+    { transform: 'translate(-50%,-90%) scale(.9)', opacity: 0 }], { duration: 3000, easing: 'ease-out' }).finished.then(() => a.remove());
 }
 
-let refreshTimer = null;
-function refresh() {
-  clearTimeout(refreshTimer);
-  const job = DEMO ? Promise.resolve(DEMO_ROWS) : fetchSheetRows();
-  job.then((rows) => {
-    state.lastOk = new Date(); state.lastError = null;
-    applyRows(rows);
-  }).catch((err) => {
-    state.lastError = err;
-    console.warn("讀取健康統計失敗：", err);
-    if (!state.loaded) { updateHeader(); showNotice("無法讀取健康統計", `將於 ${CONFIG.REFRESH_SECONDS} 秒後自動重試`); }
-  }).finally(() => {
-    setSync();
-    refreshTimer = setTimeout(refresh, CONFIG.REFRESH_SECONDS * 1000);
+/* ---------- 頒獎台 ---------- */
+function buildSlot(place, e) {
+  const P = PODIUM[place], g = {};
+  g.key = e.key; g.place = place; g.parts = [];
+  const add = n => (g.parts.push(n), n);
+  if (!LITE) {
+    g.spot = add(el('div', 'spot', podiumLayer, { left: (P.x - 180) + 'px', height: (P.y - 130) + 'px' }));
+    g.pool = add(el('div', 'pool', podiumLayer, { left: (P.x - 180) + 'px', top: (P.y - 35) + 'px' }));
+  }
+  if (place === 0) g.glow = add(el('div', 'glow', podiumLayer));
+  g.ring = add(el('div', 'ring', podiumLayer, { left: P.x + 'px', top: P.y + 'px' }));
+  g.char = add(el('div', 'char', podiumLayer, { left: (P.x - CHAR.w / 2) + 'px', top: (P.y - CHAR.h * CHAR.footRatio) + 'px', opacity: 0 }));
+  const bob = el('div', 'bob', g.char, { animationDuration: rand(2.2, 3).toFixed(2) + 's', animationDelay: (-rand(0, 3)).toFixed(2) + 's' });
+  g.hop = el('div', 'hop', bob);
+  const img = el('img', '', g.hop); img.src = ANIMALS[e.s.animal]; img.alt = '';
+  if (place === 0) {
+    g.stars = add(el('div', 'stars', podiumLayer, { left: (P.x - 150) + 'px', top: (P.y - 470) + 'px', opacity: 0 }));
+    for (let i = 0; i < 6; i++) el('div', 'star', g.stars, {
+      left: rand(10, 270) + 'px', top: rand(0, 120) + 'px', animationDelay: (-rand(0, 2.2)).toFixed(2) + 's',
+      animationDuration: rand(1.8, 2.8).toFixed(2) + 's', width: rand(14, 26) + 'px', height: rand(14, 26) + 'px' });
+  }
+  g.label = add(el('div', 'plabel', podiumLayer, { left: P.x + 'px', top: '856px' }));
+  g.name = el('div', 'pname', g.label);
+  const cnt = el('div', 'pcnt', g.label);
+  el('b', 'flash', cnt); g.cntBox = cnt; g.v = el('span', 'v', cnt); el('small', '', cnt).textContent = '次';
+  g.up = el('div', 'up', g.label);
+  setSlotText(g, e);
+  // 偶爾小跳
+  const hopLoop = () => {
+    g.hopTimer = setTimeout(() => {
+      if (!g.char.isConnected) return;
+      g.hop.animate([{ transform: 'none' }, { transform: 'scale(1.06,.92)', offset: .15 }, { transform: 'translateY(-30px) scale(.97,1.04)', offset: .45 },
+        { transform: 'scale(1.07,.93)', offset: .75 }, { transform: 'none' }], { duration: 700, easing: 'ease-in-out' });
+      hopLoop();
+    }, rand(6000, 14000));
+  };
+  hopLoop();
+  return g;
+}
+function setSlotText(g, e) {
+  g.name.innerHTML = '';
+  if (CONFIG.SHOW_GRADE && e.s.grade) el('span', 'gr', g.name).textContent = e.s.grade;
+  g.name.appendChild(document.createTextNode(displayName(e.s)));
+  fitText(g.name, 20);
+}
+function removeSlot(g, animate) {
+  if (!g) return;
+  clearTimeout(g.hopTimer);
+  if (!animate) { g.parts.forEach(n => n.remove()); return; }
+  g.parts.forEach(n => n.animate([{ opacity: getComputedStyle(n).opacity }, { opacity: 0 }], { duration: 350, fill: 'forwards' })
+    .finished.then(() => n.remove()));
+}
+function podiumEnter(place, e, rollFrom = 0) {
+  const g = buildSlot(place, e), P = PODIUM[place];
+  scene.slots[place] = g;
+  const T = LITE ? 0 : 320;
+  if (g.spot) {
+    g.spot.animate([{ opacity: 0, transform: 'scaleY(.55)' }, { opacity: 1, transform: 'scaleY(1)', offset: .35 }, { opacity: .45, transform: 'scaleY(1)' }],
+      { duration: 2200, easing: 'ease-out', fill: 'forwards' });
+    g.pool.animate([{ opacity: 0 }, { opacity: 1, offset: .3 }, { opacity: .5 }], { duration: 2200, delay: 150, fill: 'forwards' });
+  }
+  g.char.animate([
+    { transform: 'translateY(-760px) scale(.9,1.1)', opacity: 0, easing: 'cubic-bezier(.5,0,1,.6)' },
+    { transform: 'translateY(-600px) scale(.92,1.08)', opacity: 1, offset: .12, easing: 'cubic-bezier(.5,0,1,.6)' },
+    { transform: 'translateY(0) scale(.93,1.08)', offset: .52 },
+    { transform: 'translateY(0) scale(1.17,.8)', offset: .62, easing: 'ease-out' },
+    { transform: 'translateY(-38px) scale(.96,1.05)', offset: .78, easing: 'ease-in' },
+    { transform: 'translateY(0) scale(1.06,.94)', offset: .89 },
+    { transform: 'translateY(0) scale(1,1)', opacity: 1 }], { duration: 1000, delay: T, fill: 'both' });
+  const impact = T + 520;
+  g.ring.animate([{ opacity: 1, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(1.35)' }], { duration: 700, delay: impact, easing: 'ease-out', fill: 'forwards' });
+  g.label.animate([{ opacity: 0, transform: 'translateY(34px)' }, { opacity: 1, transform: 'none' }], { duration: 550, delay: impact, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'both' });
+  roll(g.v, rollFrom, e.count, 1200, impact);
+  if (place === 0) {
+    setTimeout(() => { if (g.char.isConnected) { Confetti.burst(P.x, P.y - 40); g.glow.classList.add('on'); } }, impact);
+    g.stars.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 800, delay: impact + 400, fill: 'forwards' });
+  }
+  return g;
+}
+
+/* ---------- 名單列 ---------- */
+function makeRow(e, mode) {
+  const r = {}; r.key = e.key;
+  r.el = el('div', 'row' + (mode === 'dual' ? ' dual' : ''), listLayer);
+  r.in = el('div', 'row-in', r.el);
+  r.badge = el('div', 'badge', r.in); r.rank = el('span', '', r.badge); shineSync(el('i', '', r.badge));
+  r.ava = el('div', 'ava', r.in, avatarStyle(e.s.animal));
+  r.nm = el('div', 'nm', r.in);
+  r.gr = el('span', 'gr', r.nm); r.na = el('span', 'na', r.nm);
+  r.tag = el('div', 'tag', r.in);
+  r.cnt = el('div', 'cnt', r.in); el('b', 'flash', r.cnt); r.v = el('span', 'v', r.cnt);
+  r.up = el('div', 'up', r.in);
+  r.mode = mode;
+  return r;
+}
+function setRow(r, e, i) {
+  const p = rowPos(r.mode, i);
+  r.el.style.width = p.w + 'px';
+  r.el.style.transform = `translate(${p.x}px,${p.y}px)`;
+  r.idx = i;
+  r.rank.textContent = e.rank;
+  r.gr.textContent = CONFIG.SHOW_GRADE ? e.s.grade : '';
+  r.gr.style.display = CONFIG.SHOW_GRADE && e.s.grade ? '' : 'none';
+  r.na.textContent = displayName(e.s);
+  r.tag.className = 'tag t' + e.tier; r.tag.textContent = e.levelText;
+  fitText(r.na, r.mode === 'dual' ? 15 : 20);
+}
+function renderPage(animateIn) {
+  const page = scene.pages[scene.page] || [];
+  const { mode } = layoutFor(scene.st.length);
+  scene.mode = mode;
+  page.forEach((e, i) => {
+    const r = makeRow(e, mode);
+    r.el.style.transition = 'none';
+    setRow(r, e, i);
+    r.el.offsetWidth; r.el.style.transition = '';
+    scene.rows.set(e.key, r);
+    if (animateIn) {
+      const d = i * 80;
+      r.in.animate([{ opacity: 0, transform: 'translateX(140px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 520, delay: d, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+      roll(r.v, 0, e.count, 1200, d);
+    } else roll(r.v, e.count, e.count);
+  });
+  updatePager();
+  $('#emptyMsg').style.display = scene.st.length ? 'none' : 'block';
+  return page.length;
+}
+function rowsOut() {
+  const rows = [...scene.rows.values()];
+  scene.rows = new Map();
+  let maxD = 0;
+  const ps = rows.map(r => {
+    const d = (8 - (r.idx % 9)) * 60; maxD = Math.max(maxD, d);
+    return r.in.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-14px)' }],
+      { duration: 380, delay: d, easing: 'ease-in', fill: 'forwards' }).finished.then(() => r.el.remove());
+  });
+  return Promise.all(ps);
+}
+function updatePager() {
+  const pg = $('#pager'), n = scene.pages.length;
+  if (n <= 1) { pg.style.display = 'none'; return; }
+  pg.style.display = 'flex'; pg.innerHTML = '';
+  el('span', '', pg).textContent = `第 ${scene.page + 1} / ${n} 頁`;
+  for (let i = 0; i < n; i++) el('i', i === scene.page ? 'on' : '', pg);
+}
+
+/* ---------- 名次／達標差異特效 ---------- */
+function snapshot(st) { const m = new Map(); st.forEach(e => m.set(e.key, { rank: e.rank, tier: e.tier })); return m; }
+function diffEffects(item, st) {
+  const prev = lastShown[item.key];
+  lastShown[item.key] = snapshot(st);
+  if (!prev) return;
+  st.forEach((e, i) => {
+    const o = prev.get(e.key); if (!o) return;
+    const pos = locate(e.key, i);
+    if (!pos) return;
+    if (e.rank < o.rank) showUp(pos.up, o.rank - e.rank);
+    if (e.tier > o.tier) setTimeout(() => achievement(pos.ax, pos.ay, item, e.tier), 250);
   });
 }
+function locate(key, i) {
+  if (i < 3) {
+    const g = scene.slots[i]; if (!g || g.key !== key) return null;
+    return { up: g.up, ax: PODIUM[i].x, ay: PODIUM[i].y - 400 };
+  }
+  const r = scene.rows.get(key); if (!r) return null;
+  const p = rowPos(r.mode, r.idx);
+  return { up: r.up, ax: p.x + p.w / 2, ay: p.y + 26 };
+}
 
-/* ---------- 啟動 ---------- */
-updateHeader();
-showNotice("讀取健康統計中…", "");
-preloadAssets().then(checkMotionCSS);
-refresh();
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitTexts($("main")));
+/* ---------- 資料更新（停留期間即時套用） ---------- */
+let pendingLive = false;
+function onDataChanged() {
+  if (scene.phase === 'dwell') liveUpdate(); else pendingLive = true;
+}
+function liveUpdate() {
+  pendingLive = false;
+  const item = scene.item; if (!item) return;
+  const old = scene.st, oldCount = new Map(old.map(e => [e.key, e.count]));
+  const st = standings(item);
+  scene.st = st;
+  // 頒獎台
+  for (let p = 0; p < 3; p++) {
+    const e = st[p], g = scene.slots[p];
+    if (g && e && g.key === e.key) {
+      const was = oldCount.get(e.key) ?? e.count;
+      if (was !== e.count) { roll(g.v, was, e.count, 1000); flash(g.cntBox); }
+    } else {
+      removeSlot(g, true); scene.slots[p] = null;
+      if (e) scene.slots[p] = podiumEnter(p, e, oldCount.get(e.key) ?? 0);
+    }
+  }
+  // 名單
+  const newPages = pagesFor(st), { mode } = layoutFor(st.length);
+  if (mode !== scene.mode || newPages.length !== scene.pages.length) {
+    scene.pages = newPages; scene.page = Math.min(scene.page, newPages.length - 1);
+    rowsOut().then(() => { if (scene.item === item) renderPage(true); });
+    diffEffects(item, st);
+    return;
+  }
+  scene.pages = newPages;
+  const page = newPages[scene.page] || [];
+  const keep = new Set(page.map(e => e.key));
+  for (const [k, r] of scene.rows) if (!keep.has(k)) {
+    scene.rows.delete(k);
+    r.in.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(60px)' }], { duration: 400, fill: 'forwards' }).finished.then(() => r.el.remove());
+  }
+  page.forEach((e, i) => {
+    let r = scene.rows.get(e.key);
+    if (r) {
+      setRow(r, e, i);                                   // FLIP：transform 轉場滑到新位置
+      const was = oldCount.get(e.key) ?? e.count;
+      if (was !== e.count) { roll(r.v, was, e.count, 1000); flash(r.cnt); }
+    } else {
+      r = makeRow(e, mode); r.el.style.transition = 'none'; setRow(r, e, i); r.el.offsetWidth; r.el.style.transition = '';
+      scene.rows.set(e.key, r);
+      r.in.animate([{ opacity: 0, transform: 'translateX(140px)' }, { opacity: 1, transform: 'none' }], { duration: 520, delay: 300, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' });
+      const was = oldCount.get(e.key) ?? 0;
+      roll(r.v, was, e.count, 1000, 300); if (was !== e.count && oldCount.has(e.key)) setTimeout(() => flash(r.cnt), 300);
+    }
+  });
+  updatePager();
+  diffEffects(item, st);
+}
+
+/* =====================================================================
+ *  轉場與標題光澤
+ * ===================================================================== */
+const bgs = [$('#bg0'), $('#bg1')]; let bgFront = 0;
+function showBg(item) {
+  const next = bgs[1 - bgFront];
+  next.src = item.bg; next.classList.add('on'); bgs[bgFront].classList.remove('on'); bgFront = 1 - bgFront;
+}
+let wiping = null;
+function wipe(onCovered) {
+  const w = $('#wipe');
+  const W = w.scrollWidth, skew = Math.tan(18 * Math.PI / 180) * 660;   // 斜切造成的水平偏移
+  const mainStart = 34 + 18 + 110 + 10;                                   // 主體左緣在帶子內的位置
+  const startX = -W - skew - 40, endX = 1920 + skew + 40;
+  const coverX = -skew - mainStart - 80;                                  // 主體完全蓋住畫面時的位置
+  const cover2 = coverX - 120;
+  const anim = w.animate([
+    { transform: `translateX(${startX}px) skewX(-18deg)`, easing: 'cubic-bezier(.5,0,.9,.5)' },
+    { transform: `translateX(${coverX}px) skewX(-18deg)`, offset: .42 },
+    { transform: `translateX(${cover2}px) skewX(-18deg)`, offset: .58, easing: 'cubic-bezier(.1,.5,.5,1)' },
+    { transform: `translateX(${endX}px) skewX(-18deg)` }
+  ], { duration: 800, fill: 'forwards' });
+  // 依動畫實際進度換底圖（主體在 336–464ms 之間完全蓋住畫面），弱效能電視掉幀也不會露餡
+  let swapped = false;
+  const poll = () => {
+    if (swapped) return;
+    if ((anim.currentTime || 0) >= 370 || anim.playState === 'finished') { swapped = true; onCovered(); }
+    else requestAnimationFrame(poll);
+  };
+  requestAnimationFrame(poll);
+  anim.finished.then(() => { if (!swapped) { swapped = true; onCovered(); } });
+  wiping = anim.finished.then(() => { wiping = null; });
+  return wiping;
+}
+function titleShine() {
+  $('.titleshine i').animate([{ transform: 'translateX(-200px) skewX(-20deg)', opacity: 1 }, { transform: 'translateX(760px) skewX(-20deg)', opacity: 1 }],
+    { duration: 950, easing: 'cubic-bezier(.45,0,.3,1)' });
+}
+function clearScene() {
+  scene.slots.forEach(g => removeSlot(g, false)); scene.slots = [null, null, null];
+  scene.rows.forEach(r => r.el.remove()); scene.rows = new Map();
+  achvLayer.innerHTML = '';
+  $('#pager').style.display = 'none';
+  $('#emptyMsg').style.display = 'none';
+}
+
+/* =====================================================================
+ *  輪播流程
+ * ===================================================================== */
+let runToken = 0, paused = false, itemIdx = 0, jumpTo = null;
+function wait(ms) {
+  const tok = runToken;
+  return new Promise(res => {
+    let left = ms, last = performance.now();
+    const iv = setInterval(() => {
+      const now = performance.now(); if (!paused) left -= now - last; last = now;
+      if (left <= 0 || tok !== runToken) { clearInterval(iv); res(); }
+    }, 50);
+  });
+}
+async function playItem(idx) {
+  const tok = runToken, alive = () => tok === runToken;
+  const item = ITEMS[idx];
+  const t0 = performance.now();
+  scene.phase = 'enter';
+  await wipe(() => { showBg(item); clearScene(); scene.item = item; scene.st = standings(item); pendingLive = false; });
+  if (!alive()) return;
+  titleShine();
+  const st = scene.st;
+  scene.pages = pagesFor(st); scene.page = 0;
+  await wait(500); if (!alive()) return;
+  for (const p of [2, 1, 0]) {
+    if (!st[p]) continue;
+    podiumEnter(p, st[p]);
+    await wait(p === 0 ? 1500 : 1050); if (!alive()) return;
+  }
+  const n = renderPage(true);
+  await wait(n * 80 + 700); if (!alive()) return;
+  scene.phase = 'dwell';
+  diffEffects(item, scene.st);
+  if (pendingLive) liveUpdate();
+  // 停留（含分頁）
+  if (scene.pages.length <= 1) {
+    await wait(Math.max(3000, CONFIG.ITEM_SECONDS * 1000 - (performance.now() - t0) - 1300));
+  } else {
+    await wait(CONFIG.PAGE_SECONDS * 1000);
+    while (alive() && scene.page < scene.pages.length - 1) {
+      scene.phase = 'flip';
+      await rowsOut(); if (!alive()) return;
+      scene.page++;
+      const m = renderPage(true);
+      await wait(m * 80 + 600); if (!alive()) return;
+      scene.phase = 'dwell'; if (pendingLive) liveUpdate();
+      await wait(CONFIG.PAGE_SECONDS * 1000);
+    }
+  }
+  if (!alive()) return;
+  // 離場：名單由下往上淡出
+  scene.phase = 'exit';
+  await rowsOut();
+  scene.slots.forEach(g => removeSlot(g, true));
+  await wait(400);
+}
+async function mainLoop() {
+  for (;;) {
+    if (wiping) await wiping;
+    await playItem(itemIdx);
+    if (jumpTo != null) { itemIdx = jumpTo; jumpTo = null; }
+    else itemIdx = (itemIdx + 1) % ITEMS.length;
+  }
+}
+function jump(dir) {
+  const base = jumpTo != null ? jumpTo : itemIdx;
+  jumpTo = (base + dir + ITEMS.length) % ITEMS.length;
+  runToken++;
+}
+
+/* =====================================================================
+ *  操作、預載、啟動
+ * ===================================================================== */
+addEventListener('keydown', e => {
+  if (e.key === 'ArrowRight') jump(1);
+  else if (e.key === 'ArrowLeft') jump(-1);
+  else if (e.key === ' ' || e.code === 'Space') { paused = !paused; $('#paused').style.display = paused ? 'inline' : 'none'; e.preventDefault(); }
+  else if (e.key === 'f' || e.key === 'F') goFull();
+});
+function goFull() { if (!document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(() => {}); }
+addEventListener('click', goFull);
+
+function buildAmbient() {
+  const amb = $('#ambient');
+  if (!LITE) { el('div', 'beam l', amb); el('div', 'beam r', amb); }
+  el('div', 'floor', amb); el('div', 'floor b', amb);
+  // 金色元素每 6 秒掃光（左上標籤、累計次數欄頭、金台）
+  const sh = $('#shines');
+  [[0, 30, 535, 88, 'polygon(5% 0,96% 0,88% 100%,0 100%)'],
+   [1118, 207, 792, 88, 'polygon(5.5% 0,100% 0,94.5% 100%,0 100%)'],
+   [397, 655, 348, 188, 'none']].forEach(([x, y, w, h, cp]) => {
+    const b = el('div', 'shinebox', sh, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px', clipPath: cp });
+    shineSync(el('i', '', b));
+  });
+  if (QS.get('guide') === '1') {
+    PODIUM.forEach(p => el('div', 'guide', stage, { left: (p.x - 8) + 'px', top: (p.y - 1) + 'px', width: '16px', height: '2px', background: '#0f0' }));
+    ROW_Y.forEach(y => el('div', 'guide', stage, { left: '1130px', top: y + 'px', width: '765px', height: '1px', background: 'rgba(0,255,0,.6)' }));
+    [1140, 1885].forEach(x => el('div', 'guide', stage, { left: x + 'px', top: '300px', width: '1px', height: '500px', background: 'rgba(255,0,255,.7)' }));
+  }
+}
+function preload() {
+  const urls = [...ITEMS.map(i => i.bg), ...ANIMALS];
+  return Promise.all(urls.map(u => new Promise(res => {
+    const im = new Image(); im.onload = () => (im.decode ? im.decode().catch(() => {}) : Promise.resolve()).then(res); im.onerror = res; im.src = u;
+    (window.__keep = window.__keep || []).push(im);
+  })));
+}
+
+(async function init() {
+  fitStage();
+  buildAmbient();
+  bgs[0].src = ITEMS[0].bg; bgs[0].classList.add('on');
+  await Promise.race([preload(), new Promise(r => setTimeout(r, 8000))]);
+  if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, new Promise(r => setTimeout(r, 3000))]);
+  if (DEMO) startDemo(); else { loadCache(); refresh(); }
+  const saved = parseInt(sessionStorage.getItem('lb-item') ?? QS.get('item') ?? '0', 10);
+  itemIdx = isFinite(saved) ? ((saved % ITEMS.length) + ITEMS.length) % ITEMS.length : 0;
+  mainLoop();
+  // 每 N 小時重新整理，防止記憶體累積（保留目前項目）
+  setTimeout(() => {
+    try { sessionStorage.setItem('lb-item', String(itemIdx)); } catch (e) {}
+    location.reload();
+  }, CONFIG.RELOAD_HOURS * 3600 * 1000);
+})();
 </script>
 </body>
 </html>
